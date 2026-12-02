@@ -1,0 +1,93 @@
+# Gehört-Register guard. Keeps station pages whole:
+# - a new page gets its title from station and frequency, and a second page
+#   for the same station and frequency is closed as a duplicate of the first;
+# - station, frequency and title of a page stay as created: an edit to them by
+#   anyone but the register's owner is put back, with a note;
+# - a comment without a valid report block is marked 😕 (not counted as a
+#   report), never deleted — conversation stays allowed.
+# Nothing else in the repository is touched, and nothing is deleted.
+name: Register guard
+on:
+  issues:
+    types: [opened, edited]
+  issue_comment:
+    types: [created]
+permissions:
+  issues: write
+concurrency:
+  group: register-guard-${{ github.event.issue.number }}
+  cancel-in-progress: false
+jobs:
+  guard:
+    if: contains(github.event.issue.labels.*.name, 'sender')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const issue = context.payload.issue;
+            const sender = context.payload.sender;
+            const esc = s => s.replace(/[.*+?^${}()|[\]\\\/]/g, '\\$&');
+            const field = (body, label) => {
+              const m = (body || '').match(new RegExp('### ' + esc(label) + '\\s*\\n+([^\\n]*)'));
+              const v = m ? m[1].trim() : '';
+              return v === '_No response_' ? '' : v;
+            };
+            const parts = body => {
+              const station = field(body, 'Station / Sender').replace(/·/g, '-').trim();
+              const f = Number.parseFloat(field(body, 'Frequency kHz / Frequenz kHz').replace(',', '.'));
+              const khz = Number.isFinite(f) && f > 0 ? String(Math.round(f * 10) / 10) : '';
+              return { station, khz, title: station && khz ? `${station} · ${khz} kHz` : '' };
+            };
+            const n = issue.number;
+            const note = body => github.rest.issues.createComment({ owner, repo, issue_number: n, body });
+
+            if (context.eventName === 'issues' && context.payload.action === 'opened') {
+              const p = parts(issue.body);
+              if (!p.title) {
+                await github.rest.issues.addLabels({ owner, repo, issue_number: n, labels: ['prüfen'] });
+                await note('Station and frequency (kHz) are needed for a station page. / Für eine Senderseite braucht es Sender und Frequenz (kHz).');
+                return;
+              }
+              if (issue.title !== p.title) {
+                await github.rest.issues.update({ owner, repo, issue_number: n, title: p.title });
+              }
+              const pages = await github.paginate(github.rest.issues.listForRepo,
+                { owner, repo, labels: 'sender', state: 'open', per_page: 100 });
+              const first = pages
+                .filter(i => i.number !== n && !i.pull_request && i.title.toLowerCase() === p.title.toLowerCase())
+                .sort((a, b) => a.number - b.number)[0];
+              if (first) {
+                await github.rest.issues.addLabels({ owner, repo, issue_number: n, labels: ['duplikat'] });
+                await note(`This station already has a page: #${first.number}. Please add your report there as a comment. / Dieser Sender hat schon eine Seite: #${first.number}. Bitte den Bericht dort als Kommentar anfügen.`);
+                await github.rest.issues.update({ owner, repo, issue_number: n, state: 'closed', state_reason: 'duplicate' });
+              }
+              return;
+            }
+
+            if (context.eventName === 'issues' && context.payload.action === 'edited') {
+              if (sender.type === 'Bot' || sender.login === owner) return;
+              const ch = context.payload.changes || {};
+              const restore = {};
+              if (ch.title) restore.title = ch.title.from;
+              if (ch.body) {
+                const before = parts(ch.body.from), now = parts(issue.body);
+                if (before.station !== now.station || before.khz !== now.khz) restore.body = ch.body.from;
+              }
+              if (Object.keys(restore).length) {
+                await github.rest.issues.update({ owner, repo, issue_number: n, ...restore });
+                await note(`@${sender.login}: station, frequency and title of a station page stay as created — put back. Corrections please as a comment. / Sender, Frequenz und Titel einer Senderseite bleiben, wie angelegt — zurückgesetzt. Korrekturen bitte als Kommentar.`);
+              }
+              return;
+            }
+
+            if (context.eventName === 'issue_comment' && context.payload.action === 'created') {
+              const c = context.payload.comment;
+              if (c.user.type === 'Bot') return;
+              const ok = /```heard[\s\S]*?\butc:\s*\d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z[\s\S]*?```/i.test(c.body)
+                && /```heard[\s\S]*?\blocator:\s*[A-R]{2}\d{2}[a-x]{2}\b[\s\S]*?```/i.test(c.body);
+              if (!ok) {
+                await github.rest.reactions.createForIssueComment({ owner, repo, comment_id: c.id, content: 'confused' });
+              }
+            }

@@ -1,0 +1,60 @@
+name: Add a station / Sender anlegen
+description: "Gehört-Register: one page per station and frequency, listening reports below it as comments. / Eine Seite je Sender und Frequenz, Hörberichte darunter als Kommentare."
+title: "Station · kHz"
+labels: ["sender"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **One page per station and frequency.** Search the open issues first: if the page exists, add your listening report there as a comment, and 👍 the page or a report when you hear it too.
+        **Eine Seite je Sender und Frequenz.** Erst suchen: gibt es die Seite, den Hörbericht dort als Kommentar anfügen; 👍 heißt „höre ich auch“.
+
+        No callsigns, no exact location — the locator is a pseudo-locator of about 50 km. SDR Oxide fills this form in from SPOTS → *Add listening report*.
+        Keine Rufzeichen, kein genauer Standort — der Locator ist ein Pseudolocator von etwa 50 km. SDR Oxide füllt das Formular aus SPOTS → *Hörbericht anfügen* aus.
+
+        The title is set from station and frequency; station and frequency of a page stay as created. / Der Titel ergibt sich aus Sender und Frequenz; beide bleiben, wie angelegt.
+  - type: input
+    id: station
+    attributes:
+      label: Station / Sender
+      placeholder: "Radio Mi Amigo"
+    validations:
+      required: true
+  - type: input
+    id: freq_khz
+    attributes:
+      label: Frequency kHz / Frequenz kHz
+      placeholder: "6085"
+    validations:
+      required: true
+  - type: input
+    id: mode
+    attributes:
+      label: Mode / Modus
+      placeholder: "AM, DRM, USB …"
+  - type: input
+    id: site
+    attributes:
+      label: Transmitter site / Sendeort
+      description: "If known (EiBi, Aoki). / Falls bekannt."
+  - type: input
+    id: language
+    attributes:
+      label: Language / Sprache
+  - type: textarea
+    id: report
+    attributes:
+      label: First listening report / Erster Hörbericht
+      description: "Filled in by SDR Oxide. By hand: a block starting with three backticks and the word heard, with utc: (YYYY-MM-DDTHH:MMZ), locator: (6 characters, ~50 km) and optionally snr_db:. / Von SDR Oxide ausgefüllt."
+      value: |
+        ```heard
+        utc: 
+        locator: 
+        ```
+    validations:
+      required: true
+  - type: textarea
+    id: comment
+    attributes:
+      label: Comment / Kommentar
+      description: "What you heard: programme, language, station ID? / Was zu hören war: Programm, Sprache, Kennung?"

@@ -1,0 +1,6 @@
+# Gehört-Register: every issue here is a station page, made with the form.
+blank_issues_enabled: false
+contact_links:
+  - name: Bug or idea for SDR Oxide itself
+    url: https://github.com/dividebysandwich/sdroxide/issues
+    about: The program's own issues live upstream. / Fehler und Wünsche zum Programm selbst gehören upstream.
