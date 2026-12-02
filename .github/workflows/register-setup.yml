@@ -1,0 +1,27 @@
+# Gehört-Register: run once in a new register repository (Actions → Register
+# setup → Run workflow). Makes the three labels the form and the guard use;
+# a label that exists is left as it is.
+name: Register setup
+on:
+  workflow_dispatch:
+permissions:
+  issues: write
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const labels = [
+              ['sender', '1d76db', 'Station page / Senderseite'],
+              ['duplikat', 'cfd3d7', 'Second page for a station and frequency / Zweite Seite'],
+              ['prüfen', 'fbca04', 'Needs a look / Bitte prüfen'],
+            ];
+            for (const [name, color, description] of labels) {
+              try {
+                await github.rest.issues.createLabel({ owner, repo, name, color, description });
+                core.info(`made ${name}`);
+              } catch (e) { core.info(`${name} exists`); }
+            }

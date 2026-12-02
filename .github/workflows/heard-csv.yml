@@ -1,0 +1,116 @@
+# Gehört-Register as two files, for anyone to read without the GitHub API:
+# pages.csv (one row per station page) and heard.csv (one row per report),
+# rebuilt whole on every change to a station page and kept as a single commit
+# on the branch `heard-data`. Every Monday the week before is tagged
+# heard-YYYY-WW, so each week's state stays fetchable.
+#   https://raw.githubusercontent.com/<owner>/<repo>/heard-data/heard.csv
+# Portable: it names no owner or repository.
+name: Register files
+on:
+  issues:
+    types: [opened, edited, closed, reopened, labeled, unlabeled]
+  issue_comment:
+    types: [created, edited, deleted]
+  schedule:
+    - cron: '10 0 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: write
+  issues: read
+concurrency:
+  group: heard-csv
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || contains(github.event.issue.labels.*.name, 'sender')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const esc = s => s.replace(/[.*+?^${}()|[\]\\\/]/g, '\\$&');
+            const field = (body, label) => {
+              const m = (body || '').match(new RegExp('### ' + esc(label) + '\\s*\\n+([^\\n]*)'));
+              const v = m ? m[1].trim() : '';
+              return v === '_No response_' ? '' : v;
+            };
+            // A report: the line `heard <utc> <locator> [O1-5] [S/N dB] …`,
+            // or the older ```heard block with utc:, locator:, snr_db:.
+            const report = body => {
+              const b = body || '';
+              const l = b.match(/^`?heard\s+(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z)\s+([A-R]{2}\d{2}[a-x]{2})\b([^\n`]*)/m);
+              if (l) {
+                const o = (l[3].match(/\bO([1-5])\b/) || [])[1] || '';
+                const snr = (l[3].match(/S\/N\s+(-?\d+(?:\.\d+)?)/) || [])[1] || '';
+                return { utc: l[1], locator: l[2], o, snr };
+              }
+              const k = b.match(/```heard([\s\S]*?)```/i);
+              if (!k) return null;
+              const get = key => ((k[1].match(new RegExp('^\\s*' + key + ':\\s*(.*)$', 'mi')) || [])[1] || '').trim();
+              if (!get('utc') || !get('locator')) return null;
+              return { utc: get('utc'), locator: get('locator'), o: '', snr: get('snr_db') };
+            };
+            const csv = rows => rows.map(r => r.map(v => {
+              const s = String(v ?? '');
+              return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+            }).join(',')).join('\n') + '\n';
+
+            const issues = (await github.paginate(github.rest.issues.listForRepo,
+              { owner, repo, labels: 'sender', state: 'open', per_page: 100 })).filter(i => !i.pull_request);
+            const pages = [['page', 'station', 'freq_khz', 'bw_khz', 'mode', 'site', 'reports', 'upvotes', 'url']];
+            const heard = [['page', 'station', 'freq_khz', 'utc', 'locator', 'o', 'snr_db', 'reporter', 'upvotes', 'url']];
+            for (const i of issues.sort((a, b) => a.number - b.number)) {
+              const station = field(i.body, 'Station / Sender');
+              const khz = field(i.body, 'Frequency kHz / Frequenz kHz').replace(',', '.');
+              const entries = [{ body: i.body, user: i.user, reactions: i.reactions, html_url: i.html_url }];
+              if (i.comments > 0) {
+                entries.push(...await github.paginate(github.rest.issues.listComments,
+                  { owner, repo, issue_number: i.number, per_page: 100 }));
+              }
+              let n = 0;
+              for (const e of entries) {
+                const r = report(e.body);
+                if (!r) continue;
+                n++;
+                heard.push([i.number, station, khz, r.utc, r.locator, r.o, r.snr,
+                  (e.user || {}).login || '', (e.reactions || {})['+1'] || 0, e.html_url]);
+              }
+              pages.push([i.number, station, khz, field(i.body, 'Bandwidth kHz / Bandbreite kHz'),
+                field(i.body, 'Mode / Modus'), field(i.body, 'Transmitter site / Sendeort'),
+                n, (i.reactions || {})['+1'] || 0, i.html_url]);
+            }
+
+            const files = { 'pages.csv': csv(pages), 'heard.csv': csv(heard) };
+            const tree = await github.rest.git.createTree({ owner, repo,
+              tree: Object.entries(files).map(([path, content]) => ({ path, mode: '100644', type: 'blob', content })) });
+            let head = null;
+            try {
+              head = (await github.rest.git.getRef({ owner, repo, ref: 'heads/heard-data' })).data.object.sha;
+            } catch (e) { /* first run */ }
+            let sha = head;
+            const same = head && (await github.rest.git.getCommit({ owner, repo, commit_sha: head })).data.tree.sha === tree.data.sha;
+            if (!same) {
+              const commit = await github.rest.git.createCommit({ owner, repo, tree: tree.data.sha, parents: [],
+                message: `register: ${heard.length - 1} reports on ${pages.length - 1} pages` });
+              sha = commit.data.sha;
+              if (head) {
+                await github.rest.git.updateRef({ owner, repo, ref: 'heads/heard-data', sha, force: true });
+              } else {
+                await github.rest.git.createRef({ owner, repo, ref: 'refs/heads/heard-data', sha });
+              }
+            }
+            core.info(`${pages.length - 1} pages, ${heard.length - 1} reports${same ? ', unchanged' : ''}`);
+
+            // Monday: the week just ended, tagged by its ISO week.
+            if (context.eventName === 'schedule' && sha) {
+              const d = new Date(Date.now() - 86400000);
+              const t = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+              t.setUTCDate(t.getUTCDate() + 4 - (t.getUTCDay() || 7));
+              const week = Math.ceil(((t - Date.UTC(t.getUTCFullYear(), 0, 1)) / 86400000 + 1) / 7);
+              const tag = `heard-${t.getUTCFullYear()}-${String(week).padStart(2, '0')}`;
+              try {
+                await github.rest.git.createRef({ owner, repo, ref: `refs/tags/${tag}`, sha });
+                core.info(`tagged ${tag}`);
+              } catch (e) { core.info(`${tag} exists`); }
+            }

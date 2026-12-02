@@ -51,12 +51,8 @@ body:
     id: report
     attributes:
       label: First listening report / Erster Hörbericht
-      description: "Filled in by SDR Oxide. By hand: a block starting with three backticks and the word heard, with utc: (YYYY-MM-DDTHH:MMZ), locator: (6 characters, ~50 km) and optionally snr_db:. / Von SDR Oxide ausgefüllt."
-      value: |
-        ```heard
-        utc: 
-        locator: 
-        ```
+      description: "Filled in by SDR Oxide. By hand, one line: heard, the time (YYYY-MM-DDTHH:MMZ), a 6-character locator (~50 km), optionally O1–O5 (how well heard) and S/N in dB. / Von SDR Oxide ausgefüllt. Von Hand eine Zeile wie im Beispiel."
+      value: "`heard 2026-12-02T11:44Z JO31ng O4 S/N 32`"
     validations:
       required: true
   - type: textarea

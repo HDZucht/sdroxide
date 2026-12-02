@@ -2,9 +2,11 @@
 # - a new page gets its title from station and frequency, and a second page
 #   for the same station and frequency is closed as a duplicate of the first;
 # - station, frequency and title of a page stay as created: an edit to them by
-#   anyone but the register's owner is put back, with a note;
-# - a comment without a valid report block is marked 😕 (not counted as a
-#   report), never deleted — conversation stays allowed.
+#   anyone without write access to the repository is put back, with a note;
+# - a comment without a valid report line (or the older block) is marked 😕
+#   (not counted as a report), never deleted — conversation stays allowed.
+# Portable: it names no owner or repository; any repository with this file,
+# the form and the labels (workflow "Register setup") runs its own register.
 # Nothing else in the repository is touched, and nothing is deleted.
 name: Register guard
 on:
@@ -67,7 +69,13 @@ jobs:
             }
 
             if (context.eventName === 'issues' && context.payload.action === 'edited') {
-              if (sender.type === 'Bot' || sender.login === owner) return;
+              if (sender.type === 'Bot') return;
+              // Owner, maintainers and collaborators with write access may
+              // correct a page; works for user and organisation repositories.
+              try {
+                const { data } = await github.rest.repos.getCollaboratorPermissionLevel({ owner, repo, username: sender.login });
+                if (['admin', 'maintain', 'write'].includes(data.permission)) return;
+              } catch (e) { /* not a collaborator */ }
               const ch = context.payload.changes || {};
               const restore = {};
               if (ch.title) restore.title = ch.title.from;
@@ -85,8 +93,11 @@ jobs:
             if (context.eventName === 'issue_comment' && context.payload.action === 'created') {
               const c = context.payload.comment;
               if (c.user.type === 'Bot') return;
-              const ok = /```heard[\s\S]*?\butc:\s*\d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z[\s\S]*?```/i.test(c.body)
+              // The report line (SDR Oxide 1202p on), or the older block.
+              const line = /^`?heard\s+\d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z\s+[A-R]{2}\d{2}[a-x]{2}\b/m.test(c.body);
+              const block = /```heard[\s\S]*?\butc:\s*\d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z[\s\S]*?```/i.test(c.body)
                 && /```heard[\s\S]*?\blocator:\s*[A-R]{2}\d{2}[a-x]{2}\b[\s\S]*?```/i.test(c.body);
+              const ok = line || block;
               if (!ok) {
                 await github.rest.reactions.createForIssueComment({ owner, repo, comment_id: c.id, content: 'confused' });
               }
