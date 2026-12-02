@@ -33,6 +33,12 @@ body:
       label: Mode / Modus
       placeholder: "AM, DRM, USB …"
   - type: input
+    id: bw_khz
+    attributes:
+      label: Bandwidth kHz / Bandbreite kHz
+      description: "Wide signals only (DRM 10 or 20, FM 200, DAB 1536); empty for a carrier. A spot belongs to this page within half the bandwidth and 5 kHz, a carrier within 5 kHz. / Nur bei breiten Signalen; leer bei einem Träger."
+      placeholder: "10"
+  - type: input
     id: site
     attributes:
       label: Transmitter site / Sendeort
