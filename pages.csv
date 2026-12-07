@@ -1,0 +1,4 @@
+page,station,freq_khz,bw_khz,mode,site,reports,upvotes,url
+1,Europa24,6150,,AM,"Datteln, Germany",1,0,https://github.com/HDZucht/sdroxide/issues/1
+2,Voice of Turkey,15350,,AM,"Emirler, Turkey",1,0,https://github.com/HDZucht/sdroxide/issues/2
+3,Radio Mi Amigo,6085,,AM,"Kall-Krekel, Germany",1,0,https://github.com/HDZucht/sdroxide/issues/3
